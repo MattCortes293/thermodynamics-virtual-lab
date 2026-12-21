@@ -220,7 +220,7 @@ def rescue_checks(result: dict, mission: dict) -> list[tuple[str, bool, str]]:
             checks.append(("Heating input selected", rate > 0, "Enter a heating/cooling rate above zero to add heat."))
         if name == "High-Pressure Expansion":
             p = float(result["initial_pressure_kpa"])
-            checks.append((f"System pressure: {p:.1f} kPa — need 300 kPa or more", p >= 300, "Raise the selected system pressure to at least 300 kPa."))
+            checks.append((f"Absolute system pressure: {p:.1f} kPa — need 300 kPa or more", p >= 300, "Raise the selected absolute system pressure to at least 300 kPa."))
         if name == "Energy-Smart Expansion":
             checks += [(f"Heat added: {q:.2f} kJ — need more than 0, up to 40 kJ", 0 < q <= 40, "Add some heat, but no more than 40 kJ. Try a lower heating rate or a shorter run if you went over."),
                        ("Calculation check: energy balance", abs(result["energy_error_j"]) < 1, "The calculation lost too much numerical accuracy. Try less extreme starting values, heating rate, or run time.")]
@@ -367,9 +367,9 @@ MISSION_GUIDE = {
         "hint": "Volume still too large? Cool a little more or run longer. Below 250 K? Cool less or shorten the run. A more negative number removes more heat.",
     },
     "High-Pressure Expansion": {
-        "goals": ["Set system pressure to **300 kPa or more**.", "Make the final volume **0.14 m³ or more**.", "Keep the final temperature **450 K or less**."],
-        "first": "Check **System pressure** first. Then change **Heating/cooling rate** or **Run time** to reach the volume target.",
-        "hint": "Keep the system pressure at 300 kPa or higher throughout the run. Add enough heat to expand the gas, but reduce it if the final temperature goes above 450 K.",
+        "goals": ["Set absolute system pressure to **300 kPa or more**.", "Make the final volume **0.14 m³ or more**.", "Keep the final temperature **450 K or less**."],
+        "first": "Check **Absolute system pressure** first. Then change the heat-transfer rate or run time to reach the volume target.",
+        "hint": "Keep the absolute system pressure at 300 kPa or higher throughout the run. Add enough heat to expand the gas, but reduce it if the final temperature goes above 450 K.",
     },
     "Energy-Smart Expansion": {
         "goals": ["Make the final volume **0.14 m³ or more**.", "Keep the final temperature **450 K or less**.", "Add heat, using **no more than 40 kJ** in total."],
@@ -516,11 +516,12 @@ def show_main_menu() -> None:
                     st.rerun()
     st.markdown('''<div class="lab-how"><div class="lab-step"><b>01</b><div><strong>Set the conditions</strong><p>Choose how your experiment begins.</p></div></div><div class="lab-step"><b>02</b><div><strong>Run &amp; watch</strong><p>Follow the piston, temperature, and volume.</p></div></div><div class="lab-step"><b>03</b><div><strong>Change &amp; compare</strong><p>Try a new setting and see what changes.</p></div></div></div>''', unsafe_allow_html=True)
     with st.expander("Inside the model · assumptions & equations"):
-        st.markdown("Air is modeled as a **closed system** with fixed mass. A frictionless piston moves slowly enough to stay in mechanical equilibrium. A constant external load keeps system pressure fixed, so this is a **constant-pressure (isobaric)** process. Air is ideal, specific heats are constant, and the gas has one uniform bulk temperature. Heat enters or leaves at a constant rate; leakage, mass flow, friction, and spatial temperature gradients are not modeled. The piston area is illustrative (0.10 m²).")
+        st.markdown("Air is modeled as a **closed system** with fixed mass. A frictionless piston moves slowly enough to stay in mechanical equilibrium. A constant total downward load (including piston weight) keeps the **absolute system pressure** fixed, so this is a **constant-pressure (isobaric)** process. Air is ideal, specific heats are constant, and the gas is assumed to have one uniform bulk temperature. Heat enters or leaves at a constant rate; leakage, mass flow, friction, and spatial temperature gradients are not modeled. The piston area is illustrative (0.10 m²).")
         st.latex(r"m=\frac{P_1V_1}{RT_1} \qquad T(t)=T_1+\frac{\dot Q\,t}{m c_p} \qquad V(t)=\frac{mRT(t)}{P}")
-        st.latex(r"Q_{in}=m c_p\Delta T \qquad W_{by}=P(V_2-V_1) \qquad \Delta U=m c_v\Delta T \qquad Q_{in}=\Delta U+W_{by}")
-        st.latex(r"\Delta x=\frac{V_2-V_1}{A} \qquad P_{gas}=P_{atm}+\frac{F_{load}}{A}")
-        st.caption("Heat arrows show energy crossing the cylinder boundary. The particles are an illustration of random molecular motion; the model calculates bulk temperature and does not simulate individual molecules or heat spreading through the gas.")
+        st.latex(r"Q=\dot Q\,\Delta t=m c_p\Delta T \qquad W_{by}=P(V_2-V_1) \qquad \Delta U=m c_v\Delta T \qquad Q=\Delta U+W_{by}")
+        st.caption("Sign convention: Q̇ is positive into the gas and negative out of the gas. The pressure input is absolute pressure.")
+        st.latex(r"\Delta x=\frac{V_2-V_1}{A} \qquad P_{gas,abs}=P_{atm}+\frac{F_{load,total}}{A}")
+        st.caption("Heat arrows show energy crossing the cylinder wall at the selected constant heat-transfer rate. The uniform-temperature assumption represents ideal mixing; the app does not calculate temperature gradients or heat spreading. Particle paths illustrate random 2D motion with a Maxwell-like spread of speeds, not a full molecular-dynamics simulation.")
     st.markdown('<div class="lab-footer"><span>Built to make thermodynamics visible.</span><span>Ideal air · Closed system · Constant pressure</span></div>', unsafe_allow_html=True)
 
 
@@ -530,7 +531,7 @@ def input_form(prefix: str, defaults: dict[str, float], mission: dict | None = N
         col1, col2, col3 = st.columns(3)
         with col1:
             pressure = st.number_input(
-                "System pressure (kPa; constant during run)", min_value=1.0, value=float(defaults["pressure"]), step=10.0, key=f"{prefix}_p"
+                "Absolute system pressure (kPa; constant during run)", min_value=1.0, value=float(defaults["pressure"]), step=10.0, key=f"{prefix}_p"
             )
             volume = st.number_input(
                 "Initial volume (m³)", min_value=0.0001, value=float(defaults["volume"]), format="%.4f", key=f"{prefix}_v"
@@ -540,7 +541,7 @@ def input_form(prefix: str, defaults: dict[str, float], mission: dict | None = N
                 "Initial temperature (K)", min_value=1.0, value=float(defaults["temperature"]), step=10.0, key=f"{prefix}_t"
             )
             heat_rate = st.number_input(
-                "Constant heating/cooling rate (W; negative removes heat)", value=float(defaults["rate"]), step=50.0, key=f"{prefix}_qdot"
+                "Heat-transfer rate, Q̇ (W; negative means heat leaves gas)", value=float(defaults["rate"]), step=50.0, key=f"{prefix}_qdot"
             )
         with col3:
             duration = st.number_input(
@@ -679,10 +680,10 @@ def show_charts(result: dict, previous: dict | None = None) -> None:
         fig, axes = plt.subplots(2, 2, figsize=(12, 7.8), constrained_layout=True)
         fig.set_facecolor(background)
         charts = [
-            ("Pressure vs. time", "time", "pressure_kpa", "Time (s)", "Pressure (kPa)"),
+            ("Absolute pressure vs. time", "time", "pressure_kpa", "Time (s)", "Absolute pressure (kPa)"),
             ("Temperature vs. time", "time", "temperature", "Time (s)", "Temperature (K)"),
             ("Volume vs. time", "time", "volume", "Time (s)", "Volume (m³)"),
-            ("Pressure–volume diagram", "volume", "pressure_kpa", "Volume (m³)", "Pressure (kPa)"),
+            ("Pressure–volume diagram", "volume", "pressure_kpa", "Volume (m³)", "Absolute pressure (kPa)"),
         ]
         for ax, (title, xkey, ykey, xlabel, ylabel) in zip(axes.flat, charts):
             ax.set_facecolor(panel)
@@ -734,7 +735,7 @@ def show_charts(result: dict, previous: dict | None = None) -> None:
 def show_piston_animation(result: dict) -> None:
     """Render an interactive cutaway with positions interpolated from model data."""
     st.markdown("### Application in motion" if result.get("application_scene") else "### Piston-cylinder in motion")
-    st.caption("Constant-pressure (isobaric) process · fixed gas mass · frictionless, slow-moving piston under a constant load. Piston displacement follows Δx = ΔV/A; the drawing scale is adjusted to fit. Heat arrows cross the cylinder wall; particles are illustrative random paths, not individually tracked molecules.")
+    st.caption("Constant-pressure (isobaric) process · fixed gas mass · frictionless, slow-moving piston under a constant total load. Absolute pressure stays fixed. Piston displacement follows Δx = ΔV/A; the drawing scale is adjusted to fit. Heat arrows show boundary heat transfer; the uniform gas temperature and particle paths are illustrative assumptions.")
     payload = {
         key: np.asarray(result[key], dtype=float).tolist()
         for key in ("time", "temperature", "volume", "pressure_kpa")
@@ -762,7 +763,7 @@ button:hover{background:#36536d}button:focus-visible,select:focus-visible,input:
 <header><div><h1>Thermal expansion lab</h1><small>Air / moving boundary</small></div><span class="badge" id="state">HEATING</span></header>
 <canvas id="scene" width="1600" height="864" role="img" aria-label="Animated cutaway of a piston-cylinder, with temperature, pressure, volume and energy readouts"></canvas>
 <div class="controls"><button id="toggle" type="button">Pause</button><button id="replay" type="button">Replay</button><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Simulation timeline"><span id="clock"></span><select id="speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></div>
-<p class="note">Drag the timeline to inspect the run. The arrows show heat crossing the cylinder wall; they do not show gas flow. Dots follow illustrative random 2D paths, with average speed increasing approximately with √T. The display scale is adjusted to fit; piston travel is calculated from ΔV/A. Playback time is compressed.</p>
+<p class="note">Drag the timeline to inspect the run. Arrows show heat crossing the cylinder wall, not gas flow; the model assumes a constant heat-transfer rate and a uniform gas temperature. Dots show illustrative 2D molecular motion with random directions, wall reflections, and speeds that scale approximately with √T; they are not a molecular-dynamics calculation. Piston travel follows ΔV/A; the drawing is scaled to fit. Playback time is compressed.</p>
 </main><script>
 'use strict';
 const d=__SIMULATION_DATA__;
@@ -781,6 +782,7 @@ document.getElementById('state').textContent=heating?'HEATING / EXPANDING':cooli
 document.getElementById('state').style.color=accent;
 if(d.application){document.querySelector('h1').textContent={robot:'Robotic gripper work cell',engine:'Engine power-stroke analogy',compressor:'Compressor thermal-contraction analogy'}[d.application]}
 function sample(a,f){const x=f*(a.length-1),i=Math.floor(x);return a[i]+(a[Math.min(i+1,a.length-1)]-a[i])*(x-i)}
+function visualStroke(v,pixels){const physical=(v-d.volume[0])/d.area,full=(maxV-d.volume[0])/d.area;return full===0?0:physical/full*pixels}
 function box(x,y,w,h,fill,r=0){ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
 function line(x,y,x2,y2,c,w=1){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke()}
 function text(s,x,y,size=13,color='#b7c9d8',align='left'){ctx.font=`${size}px system-ui,sans-serif`;ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(s,x,y)}
@@ -789,6 +791,22 @@ function arrow(x,y,x2,y2,color){line(x,y,x2,y2,color,2);const a=Math.atan2(y2-y,
 function value(label,v,unit,x,y){text(label.toUpperCase(),x,y,11,'#88a0b6');text(v,x,y+34,29,'#eff7ff');text(unit,x,y+54,12,'#8eaac0')}
 function reflect(t){const f=((t%2)+2)%2;return f<=1?f:2-f}
 function random01(i,j){const x=Math.sin((i+1)*127.1+(j+1)*311.7)*43758.5453123;return x-Math.floor(x)}
+function normal01(i,j){const u1=Math.max(1e-9,random01(i,j*2)),u2=random01(i,j*2+1);return Math.sqrt(-2*Math.log(u1))*Math.cos(2*Math.PI*u2)}
+function particlePosition(i,f){
+ const totalSteps=f*48,wholeSteps=Math.floor(totalSteps),partial=totalSteps-wholeSteps;
+ let u=.04+.92*random01(i,90),v=.04+.92*random01(i,91);
+ // Persistent Maxwell-like velocity components produce straight flight between elastic wall reflections.
+ const vx=.075*normal01(i,0),vy=.075*normal01(i,1),t0=Math.max(1,d.temperature[0]);
+ for(let step=0;step<wholeSteps;step++){
+  const temp=sample(d.temperature,(step+.5)/48),scale=Math.sqrt(Math.max(1,temp)/t0);
+  u=reflect(u+vx*scale);v=reflect(v+vy*scale);
+ }
+ if(partial>0){
+  const temp=sample(d.temperature,(wholeSteps+partial/2)/48),scale=Math.sqrt(Math.max(1,temp)/t0);
+  u=reflect(u+vx*scale*partial);v=reflect(v+vy*scale*partial);
+ }
+ return [u,v];
+}
 function disk(x,y,r,fill,stroke=null){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke()}}
 function pipe(points,color='#647f93',width=9){ctx.beginPath();ctx.moveTo(...points[0]);for(const p of points.slice(1))ctx.lineTo(...p);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin='round';ctx.stroke();ctx.lineJoin='miter'}
 function gasCloud(x,y,w,h,color,f,T){
@@ -796,22 +814,9 @@ function gasCloud(x,y,w,h,color,f,T){
  ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
  const g=ctx.createLinearGradient(x,y,x+w,y+h);g.addColorStop(0,'#122c3c');g.addColorStop(1,color);
  ctx.globalAlpha=.6;box(x,y,w,h,g);ctx.globalAlpha=1;
- const totalSteps=f*48, wholeSteps=Math.floor(totalSteps), partial=totalSteps-wholeSteps;
- const t0=Math.max(1,d.temperature[0]), pathWidth=Math.max(0,w-6), pathHeight=Math.max(0,h-4);
+ const pathWidth=Math.max(0,w-6), pathHeight=Math.max(0,h-4);
  for(let i=0;i<32;i++){
-  let px=random01(i,0),py=random01(i,1);
-  for(let step=0;step<wholeSteps;step++){
-   const stepT=sample(d.temperature,(step+.5)/48);
-   const speed=.11*Math.sqrt(Math.max(1,stepT)/t0);
-   const angle=2*Math.PI*random01(i,step+2);
-   px=reflect(px+Math.cos(angle)*speed);py=reflect(py+Math.sin(angle)*speed);
-  }
-  if(partial>0){
-   const stepT=sample(d.temperature,(wholeSteps+partial/2)/48);
-   const speed=.11*partial*Math.sqrt(Math.max(1,stepT)/t0);
-   const angle=2*Math.PI*random01(i,wholeSteps+2);
-   px=reflect(px+Math.cos(angle)*speed);py=reflect(py+Math.sin(angle)*speed);
-  }
+  const [px,py]=particlePosition(i,f);
   disk(x+3+px*pathWidth,y+2+py*pathHeight,1.7,i%5?'#e4f5ff99':color);
  }
  ctx.restore();
@@ -844,10 +849,11 @@ function robotScene(V,T,color,f){
  disk(140,400,25,metal(115,50),'#182d3d');disk(151,293,22,'#b9cbd7','#233c50');disk(231,223,19,'#879fae','#233c50');
  box(225,210,78,28,metal(225,78),5);
  // Actuator cutaway: its gas length is proportional to model volume.
- const travel=V/maxV*116,pistonX=305+travel;
+ const startTravel=d.volume[0]/maxV*116,travel=visualStroke(V,116),pistonX=305+startTravel+travel;
  box(286,197,174,68,metal(286,174),8);box(303,211,140,39,'#0d1b28');
  gasCloud(305,213,Math.max(1,travel),35,color,f,T);
  box(pistonX,208,11,45,metal(pistonX,11),2);box(pistonX+11,222,465-pistonX,15,metal(pistonX+11,465-pistonX),2);
+ drawHeatFlow(305,pistonX,213,35,f);
  for(const x of [290,451]){disk(x+3,204,3,'#162631');disk(x+3,258,3,'#162631')}
  // Air hose provides real-device context; the model itself has no mass flow.
  pipe([[306,198],[306,156],[233,156],[233,117]],'#60bde1',6);
@@ -869,7 +875,7 @@ function crankPin(pinY,cx=330,cy=412){
  return {x:cx+r*Math.sin(theta),y:cy-r*Math.cos(theta),theta};
 }
 function engineScene(V,T,color,f){
- workshop();const x=330,head=167,py=head+110*V/maxV;
+ workshop();const x=330,head=167,py=head+110*d.volume[0]/maxV+visualStroke(V,110);
  box(230,136,200,182,'#425b70',12);box(253,head,154,139,'#112230',3);
  for(let y=178;y<313;y+=19){box(216,y,22,9,'#6e8799',2);box(423,y,22,9,'#6e8799',2)}
  gasCloud(255,head,150,py-head,color,f,T);
@@ -878,6 +884,7 @@ function engineScene(V,T,color,f){
  box(321,115,18,43,'#c2d4df',3);box(325,105,10,12,'#d1a96b',2);
  // One expansion or contraction segment, not a continuously firing engine.
  box(254,py,152,32,metal(254,152),4);line(256,py+7,404,py+7,'#1b2d3b',3);line(256,py+14,404,py+14,'#1b2d3b',3);
+ drawHeatFlow(253,407,head,Math.max(0,py-head),f);
  const pinY=py+10,p=crankPin(pinY);
  disk(330,412,66,'#23384a','#668398');disk(330,412,50,'#142534','#3d596e');
  line(330,412,p.x,p.y,'#a1b9c9',19);disk(p.x,p.y,12,'#c8d8e3','#344f63');
@@ -897,7 +904,7 @@ function compressorScene(V,T,color,f){
  box(86,341,116,83,'#5a7082',13);for(let x=98;x<190;x+=14)line(x,354,x,410,'#304a60',4);
  disk(199,382,26,'#314b60','#aec5d3');disk(283,382,36,'#1c3041','#7794a8');
  line(199,356,283,346,'#a6b8c5',3);line(199,408,283,418,'#a6b8c5',3);
- const floorY=312,gasH=V/maxV*123,py=floorY-gasH;
+ const floorY=312,gasH=d.volume[0]/maxV*123+visualStroke(V,123),py=floorY-gasH;
  box(222,173,125,153,'#59788e',9);box(236,184,98,129,'#0f2332');
  gasCloud(237,py,96,gasH,color,f,T);
  box(234,py-18,102,18,metal(234,102),3);line(235,py-9,335,py-9,'#142c3c',2);
@@ -933,20 +940,9 @@ function draw(f){
  const gas=ctx.createLinearGradient(left,y,right,floor);gas.addColorStop(0,'#182a38');gas.addColorStop(1,color);
  ctx.save();ctx.beginPath();ctx.rect(left,y,right-left,gasHeight);ctx.clip();
  ctx.globalAlpha=.52;box(left,y,right-left,gasHeight,gas);ctx.globalAlpha=1;
- // Fixed dot count illustrates fixed gas mass; paths turn randomly and speed scales with sqrt(T).
+ // Fixed dot count illustrates fixed gas mass; velocities persist between wall reflections.
  for(let i=0;i<48;i++){
-  let u=random01(i,90),v=random01(i,91);
-  const steps=Math.floor(f*48),partial=f*48-steps;
-  for(let step=0;step<steps;step++){
-   const localT=sample(d.temperature,(step+.5)/48),speed=.11*Math.sqrt(Math.max(1,localT)/Math.max(1,d.temperature[0]));
-   const angle=2*Math.PI*random01(i,step+92);
-   u=reflect(u+Math.cos(angle)*speed);v=reflect(v+Math.sin(angle)*speed);
-  }
-  if(partial>0){
-   const localT=sample(d.temperature,(steps+partial/2)/48),speed=.11*partial*Math.sqrt(Math.max(1,localT)/Math.max(1,d.temperature[0]));
-   const angle=2*Math.PI*random01(i,steps+92);
-   u=reflect(u+Math.cos(angle)*speed);v=reflect(v+Math.sin(angle)*speed);
-  }
+  const [u,v]=particlePosition(i,f);
   const px=left+9+u*(right-left-18),py=y+5+v*Math.max(0,gasHeight-10);
   ctx.fillStyle=i%4===0?'#effaff':color;ctx.shadowBlur=6;ctx.shadowColor=color;ctx.beginPath();ctx.arc(px,py,2.2,0,Math.PI*2);ctx.fill();
  }ctx.restore();ctx.shadowBlur=0;
@@ -979,7 +975,7 @@ function draw(f){
  // Live instrumentation panel.
  box(627,41,329,459,'#101e2bee',16);text('LIVE INSTRUMENTS',652,73,11,'#83dacb');
  line(651,91,930,91,'#2c4153');
- value('Temperature',T.toFixed(2),'K',651,120);value('System pressure',P.toFixed(1),'kPa · isobaric',810,120);
+ value('Temperature',T.toFixed(2),'K',651,120);value('Absolute pressure',P.toFixed(1),'kPa · isobaric',810,120);
  value('Gas volume',V.toFixed(4),'m³',651,213);value('Piston travel',pistonTravel.toFixed(3),'m · ΔV / A',810,213);
  line(651,290,930,290,'#2c4153');
  value('Heat Q',(sample(d.heat_j,f)/1000).toFixed(2),'kJ · positive into gas',651,321);
