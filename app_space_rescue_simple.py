@@ -516,9 +516,10 @@ def show_main_menu() -> None:
                     st.rerun()
     st.markdown('''<div class="lab-how"><div class="lab-step"><b>01</b><div><strong>Set the conditions</strong><p>Choose how your experiment begins.</p></div></div><div class="lab-step"><b>02</b><div><strong>Run &amp; watch</strong><p>Follow the piston, temperature, and volume.</p></div></div><div class="lab-step"><b>03</b><div><strong>Change &amp; compare</strong><p>Try a new setting and see what changes.</p></div></div></div>''', unsafe_allow_html=True)
     with st.expander("Inside the model · assumptions & equations"):
-        st.markdown("Air is modeled as a **closed system** with fixed mass. A constant external load keeps the piston-cylinder pressure constant, so the process is **constant-pressure (isobaric)**. The gas is treated as ideal with constant specific heats and a uniform bulk temperature. Heat enters or leaves at a constant rate; leakage, mass flow, friction, and spatial temperature gradients are not modeled. The piston area is illustrative (0.10 m²).")
-        st.latex(r"PV=mRT \qquad \frac{V_2}{V_1}=\frac{T_2}{T_1} \qquad \dot Q=\mathrm{constant}")
+        st.markdown("Air is modeled as a **closed system** with fixed mass. A frictionless piston moves slowly enough to stay in mechanical equilibrium. A constant external load keeps system pressure fixed, so this is a **constant-pressure (isobaric)** process. Air is ideal, specific heats are constant, and the gas has one uniform bulk temperature. Heat enters or leaves at a constant rate; leakage, mass flow, friction, and spatial temperature gradients are not modeled. The piston area is illustrative (0.10 m²).")
+        st.latex(r"m=\frac{P_1V_1}{RT_1} \qquad T(t)=T_1+\frac{\dot Q\,t}{m c_p} \qquad V(t)=\frac{mRT(t)}{P}")
         st.latex(r"Q_{in}=m c_p\Delta T \qquad W_{by}=P(V_2-V_1) \qquad \Delta U=m c_v\Delta T \qquad Q_{in}=\Delta U+W_{by}")
+        st.latex(r"\Delta x=\frac{V_2-V_1}{A} \qquad P_{gas}=P_{atm}+\frac{F_{load}}{A}")
         st.caption("Heat arrows show energy crossing the cylinder boundary. The particles are an illustration of random molecular motion; the model calculates bulk temperature and does not simulate individual molecules or heat spreading through the gas.")
     st.markdown('<div class="lab-footer"><span>Built to make thermodynamics visible.</span><span>Ideal air · Closed system · Constant pressure</span></div>', unsafe_allow_html=True)
 
@@ -733,7 +734,7 @@ def show_charts(result: dict, previous: dict | None = None) -> None:
 def show_piston_animation(result: dict) -> None:
     """Render an interactive cutaway with positions interpolated from model data."""
     st.markdown("### Application in motion" if result.get("application_scene") else "### Piston-cylinder in motion")
-    st.caption("Constant-pressure (isobaric) process · fixed gas mass. The piston displacement follows Δx = ΔV/A; the drawing scale is adjusted to fit. Arrows show heat crossing the cylinder wall. Particle paths are illustrative, not individually tracked molecules.")
+    st.caption("Constant-pressure (isobaric) process · fixed gas mass · frictionless, slow-moving piston under a constant load. Piston displacement follows Δx = ΔV/A; the drawing scale is adjusted to fit. Heat arrows cross the cylinder wall; particles are illustrative random paths, not individually tracked molecules.")
     payload = {
         key: np.asarray(result[key], dtype=float).tolist()
         for key in ("time", "temperature", "volume", "pressure_kpa")
@@ -926,8 +927,6 @@ function draw(f){
  line(65,476,555,476,'#2d4152');
  // Rear casing, top gland, and the rod as one rigid moving assembly.
  box(192,110,308,334,'#152532',16);box(202,120,288,312,'#233e50',6);
- box(328,y-112,36,121,metal(328,36),3);line(335,y-106,335,y-7,'#fff7',2);
- box(309,y-132,74,22,metal(309,74),5);
  box(189,109,314,24,metal(189,314),5);
  // Transparent chamber with gas and subtle temperature glow.
  box(left,133,right-left,296,'#0d1d29');
@@ -958,6 +957,11 @@ function draw(f){
  box(190,130,21,309,metal(190,21),3);box(481,130,21,309,metal(481,21),3);
  box(183,431,326,24,metal(183,326),5);box(172,455,348,17,'#3b5060',4);
  for(const x of [200,492]){box(x-5,438,10,10,'#132635',2);line(x-3,443,x+3,443,'#a9bcc9')}
+ // Fixed rod guide, then the moving rod, collar, and constant load.
+ box(314,109,64,24,metal(314,64),4);box(335,109,22,24,'#142534',3);
+ box(302,y-164,88,32,metal(302,88),5);box(309,y-132,74,22,metal(309,74),5);
+ box(336,y-112,20,121,metal(336,20),3);line(341,y-106,341,y-7,'#fff7',2);
+ text('CONSTANT LOAD',346,y-143,8,'#142534','center');
  // Glass reflections.
  const glass=ctx.createLinearGradient(214,0,280,0);glass.addColorStop(0,'#e4f7ff15');glass.addColorStop(.5,'#e4f7ff04');glass.addColorStop(1,'#e4f7ff00');box(215,137,62,288,glass);
  // Initial boundary and dimension scale.
@@ -970,7 +974,7 @@ function draw(f){
  // Heat crosses the side walls. Arrow direction follows Q's sign convention.
  box(245,482,201,32,'#172a3a',8);
  text(heating?'HEAT IN':cooling?'HEAT OUT':'NO HEAT TRANSFER',345,503,11,accent,'center');
- drawHeatFlow(left,right,y,gasHeight,f);
+ drawHeatFlow(190,502,y,gasHeight,f);
  }
  // Live instrumentation panel.
  box(627,41,329,459,'#101e2bee',16);text('LIVE INSTRUMENTS',652,73,11,'#83dacb');
